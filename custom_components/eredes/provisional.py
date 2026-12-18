@@ -6,6 +6,7 @@ import asyncio
 import logging
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
+from math import isfinite
 from typing import TYPE_CHECKING, cast
 
 from homeassistant.components.energy.data import EnergyManager, async_get_manager
@@ -245,12 +246,15 @@ class ProvisionalEnergyTracker:
                 previous_value = self._last_values_kwh.get(entity_id)
                 if new_value is None:
                     return
-                self._last_values_kwh[entity_id] = new_value
                 if previous_value is None:
+                    self._last_values_kwh[entity_id] = new_value
                     needs_reconcile = True
                     changed = False
                 else:
                     delta = _energy_growth(previous_value, new_value)
+                    if delta is None:
+                        return
+                    self._last_values_kwh[entity_id] = new_value
                     changed = delta > 0
                     if changed:
                         hour_start = new_state.last_changed.astimezone(UTC).replace(
@@ -358,19 +362,20 @@ def _state_value_kwh(state: State | None) -> float | None:
         return None
     try:
         value = float(state.state)
-        return float(
-            EnergyConverter.convert(value, unit, UnitOfEnergy.KILO_WATT_HOUR)
-        )
+        kwh = float(EnergyConverter.convert(value, unit, UnitOfEnergy.KILO_WATT_HOUR))
+        return kwh if isfinite(kwh) and kwh >= 0 else None
     except (TypeError, ValueError):
         return None
 
 
-def _energy_growth(previous_kwh: float, current_kwh: float) -> float:
-    """Return total-increasing growth, treating a decrease as a meter reset."""
-    if current_kwh < 0:
-        return 0.0
+def _energy_growth(previous_kwh: float, current_kwh: float) -> float | None:
+    """Return growth, or None to retain the previous baseline on a small dip."""
     if current_kwh >= previous_kwh:
         return current_kwh - previous_kwh
+    # Match Recorder's total_increasing reset threshold. A noisy reading
+    # must not lower the baseline or its recovery would be counted twice.
+    if current_kwh >= 0.9 * previous_kwh:
+        return None
     return current_kwh
 
 
@@ -402,6 +407,8 @@ def _reconstruct_device_energy(
                 continue
             if previous_value is not None and state.last_changed >= today_start_utc:
                 delta = _energy_growth(previous_value, value)
+                if delta is None:
+                    continue
                 if delta > 0:
                     hour_start = state.last_changed.astimezone(UTC).replace(
                         minute=0,

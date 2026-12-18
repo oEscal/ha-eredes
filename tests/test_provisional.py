@@ -182,12 +182,15 @@ async def test_device_state_change_updates_provisional_energy_immediately(hass) 
         assert await tracker.async_reconcile() is True
         persist_statistics.reset_mock()
 
-        hass.states.async_set(
-            "sensor.kitchen_energy",
-            "101.0",
-            {"unit_of_measurement": "kWh", "state_class": "total_increasing"},
-        )
-        await hass.async_block_till_done()
+        # A small backward correction and recovery must not add a meter cycle
+        # or count the recovery as fresh consumption.
+        for value in ("100.425", "100.6", "100.8", "101.0"):
+            hass.states.async_set(
+                "sensor.kitchen_energy",
+                value,
+                {"unit_of_measurement": "kWh", "state_class": "total_increasing"},
+            )
+            await hass.async_block_till_done()
 
         assert len(delayed_actions) == 1
         await delayed_actions[0](now)

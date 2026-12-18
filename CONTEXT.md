@@ -88,8 +88,9 @@ It is derived from the live Home Assistant entities referenced by Energy Dashboa
 `included_in_stat`) and excluding the E-REDES statistic itself. The tracker rebuilds
 today from raw Recorder state history at startup/reconciliation and then subscribes
 to each tracked entity's `state_changed` events. Cumulative-state growth is applied
-immediately, including total-increasing reset handling and unit conversion to kWh;
-near-simultaneous reports are coalesced with a 250 ms debounce before the external
+immediately, including unit conversion to kWh. A drop of at most 10% keeps the
+previous baseline until the counter recovers. A larger drop starts a new cycle.
+Near-simultaneous reports are coalesced with a 250 ms debounce before the external
 E-REDES statistic is rewritten. The provisional path does not use 5-minute statistics.
 The cumulative sum is seeded from the latest E-REDES statistic before local midnight,
 searching daily-reduced history rather than only the preceding 24 hours because

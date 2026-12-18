@@ -36,9 +36,12 @@ Home Assistant's Energy preferences expose individual electrical consumers under
 4. Track only `device_consumption` entries whose `stat_consumption` is a live Home
    Assistant entity id. Reconstruct today's consumption from raw Recorder state
    history plus the latest `hass.states` values, convert cumulative energy to kWh,
-   treat a cumulative decrease as a `total_increasing` reset, and bucket each positive
+   treat a drop greater than 10% as a `total_increasing` reset, and bucket each positive
    delta into the UTC hour in which the entity changed. Do not use Recorder's 5-minute
-   statistics for the provisional path.
+   statistics for the provisional path. Ignore smaller drops (including exactly
+   10%) while retaining the last accepted reading. Otherwise the entire counter
+   can be counted as new energy, or its recovery counted twice. Ignore negative
+   and non-finite states without changing the baseline.
 5. Seed the provisional day's cumulative `sum` from the latest persisted E-REDES
    statistic before local midnight. Because E-REDES can lag by more than 24 hours,
    find that seed from daily-reduced statistics across the supported history window,
